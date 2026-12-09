@@ -5,6 +5,7 @@ import httpx
 from fastapi import Request
 from fastapi.responses import StreamingResponse, JSONResponse
 
+from .streaming import error_status, forward_stream
 from .config import Backend
 
 
@@ -69,14 +70,9 @@ async def proxy_request(
         _deep_merge(body, overrides)
 
     await sem.acquire()
-    try:
-        if body.get("stream"):
-            return await _proxy_stream(url, body, sem)
-        else:
-            return await _proxy_sync(url, body, sem)
-    except Exception:
-        sem.release()
-        raise
+    if body.get("stream"):
+        return await forward_stream(_HTTPX, url, body, sem)
+    return await _proxy_sync(url, body, sem)
 
 
 async def _proxy_sync(
@@ -86,32 +82,10 @@ async def _proxy_sync(
 ) -> JSONResponse:
     try:
         resp = await _HTTPX.post(url, json=body)
+        payload = resp.json()
         return JSONResponse(
-            content=resp.json(),
-            status_code=resp.status_code,
+            content=payload,
+            status_code=error_status(payload, resp.status_code) if resp.is_success else resp.status_code,
         )
     finally:
         sem.release()
-
-
-async def _proxy_stream(
-    url: str,
-    body: dict,
-    sem: asyncio.Semaphore,
-) -> StreamingResponse:
-    async def generate():
-        try:
-            async with _HTTPX.stream("POST", url, json=body) as resp:
-                async for chunk in resp.aiter_bytes():
-                    yield chunk
-        finally:
-            sem.release()
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
-    )

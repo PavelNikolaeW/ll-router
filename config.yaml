@@ -22,6 +22,7 @@ backends:
 # Loading qwen into slot-A OOMs and crash-loops the slot. CPU variant
 # (-t 32, MoE 3B active) sustains ~31 tok/s, perfectly usable for chat.
 - name: gemma-31b-mtp
+  read_model_catalog: true
   # 31B-it dense + MTP draft on fork binary (atomic-llama-cpp-turboquant).
   # Direct upstream — does NOT route via llama-home-router because the slot
   # holds 31B statically and is served by a separate systemd unit
@@ -35,18 +36,21 @@ backends:
     gemma-31b: gemma-4-31B-it-Q4_K_M.gguf
     gemma-31b-mtp: gemma-4-31B-it-Q4_K_M.gguf
 - name: gemma-31b-cpu
+  read_model_catalog: true
   url: http://localhost:8004
   type: cpu
   max_concurrent: 1
   models:
     gemma-31b-cpu: gemma-4-31B-it-Q4_K_M.gguf
 - name: gemma-26b-a4b-cpu
+  read_model_catalog: true
   url: http://localhost:8005
   type: cpu
   max_concurrent: 1
   models:
     gemma-26b-a4b-cpu: gemma-4-26B-A4B-it-UD-Q4_K_M.gguf
 - name: qwen-35b-cpu
+  read_model_catalog: true
   url: http://localhost:8006
   type: cpu
   max_concurrent: 1
