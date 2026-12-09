@@ -35,6 +35,11 @@ class Backend:
     # `bge-m3` cannot accidentally answer a chat request).
     kind: str = "chat"
 
+    # Read only if GET /v1/models on this upstream is side-effect free.
+    read_model_catalog: bool = False
+    # Verified launch settings keyed by upstream model ID, scoped to this backend.
+    input_modalities: dict[str, list[str]] = field(default_factory=dict)
+
 
 @dataclass
 class Config:

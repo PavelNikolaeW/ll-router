@@ -27,6 +27,66 @@ indirection layer.
 5. Streaming responses pass through as `text/event-stream`; non-streaming forwards
    the JSON body and status verbatim.
 
+## Choosing a chat model for image input
+
+Read `GET /v1/models` and filter the chat entries by public `id`. The following
+example shows three entries with their legacy metadata abbreviated.
+
+```json
+{
+  "object": "list",
+  "data": [
+    {"id": "camera", "object": "model", "kind": "chat", "architecture": {"input_modalities": ["text", "image"]}},
+    {"id": "writer", "object": "model", "kind": "chat", "architecture": {"input_modalities": ["text"]}},
+    {"id": "legacy", "object": "model", "kind": "chat"}
+  ]
+}
+```
+
+- An array containing `image` means this route accepts OpenAI `image_url` parts.
+- An array containing only `text` means images are disabled on this route.
+- An absent `architecture.input_modalities` means the router has no verified
+  information. The client can show the model as unknown. Readiness is reported
+  separately by `GET /v1/models/load_status`.
+
+For an upstream whose `GET /v1/models` is side-effect free, set
+`read_model_catalog: true` on the backend. Each catalog request reads each
+opted-in URL once, matches the upstream model ID, and applies the result to all
+aliases that resolve to it. Listing never starts a service or sends a completion.
+Explicit runtime `modalities.vision: false` removes image input even if the
+architecture lists it.
+
+For a backend with verified launch settings you can also declare input modalities
+under the **upstream model ID** in its backend configuration. Update this declaration
+whenever the serving arguments change. A route can restrict the upstream list.
+Leave the declaration out when capabilities are unknown.
+
+```yaml
+  models:
+    camera: engine-model
+    camera-alias: engine-model
+  read_model_catalog: true
+  input_modalities:
+    engine-model: [text, image]
+```
+
+For an image sent to a text-only route, both `stream: false` and `stream: true`
+return HTTP 400 with JSON before the first event.
+
+```json
+{"error":{"code":"vision_disabled","type":"invalid_request_error","message":"This route does not accept image inputs."}}
+```
+
+If the upstream reports this error after an event has been sent, the HTTP status
+stays 200. The router emits the error as SSE data and terminates the stream.
+
+```text
+data: {"error":{"code":"vision_disabled","message":"Vision is off."}}
+
+data: [DONE]
+
+```
+
 ## Layout
 
 | File | Role |

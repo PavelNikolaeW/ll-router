@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .config import load_config
 from .orchestrator import ensure_active
-from . import proxy
+from . import modalities, proxy
 from .proxy import proxy_request
 
 config = load_config(Path(__file__).parent.parent / "config.yaml")
@@ -36,10 +36,12 @@ async def health():
 
 @app.get("/v1/models")
 async def list_models():
+    routes = {alias: config.get_backend(alias) for alias in config.all_models()}
+    catalogs = await modalities.read_catalogs(proxy._HTTPX, routes.values())
     models = []
     for b in config.backends:
         for alias, backend_name in b.models.items():
-            models.append({
+            entry = {
                 "id": alias,
                 "object": "model",
                 "created": 0,
@@ -48,7 +50,12 @@ async def list_models():
                 "backend_type": b.type,
                 "backend_model": backend_name,
                 "request_overrides": config.overrides_for(backend_name),
-            })
+            }
+            if b.kind == "chat" and alias in routes:
+                inputs = modalities.input_modalities(*routes[alias], catalogs)
+                if inputs is not None:
+                    entry["architecture"] = {"input_modalities": inputs}
+            models.append(entry)
     return {"object": "list", "data": models}
 
 
@@ -115,6 +122,10 @@ async def chat_completions(request: Request):
     backend, backend_model = result
     body["model"] = backend_model
     overrides = config.overrides_for(backend_model)
+    refusal = await modalities.image_refusal(proxy._HTTPX, backend, backend_model, body)
+    if refusal is not None:
+        refusal.headers["X-Local-Chat-Backend"] = backend.name
+        return refusal
     client = request.client.host if request.client else "?"
     client_port = request.client.port if request.client else 0
     ua = request.headers.get("user-agent", "")[:60]
